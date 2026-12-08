@@ -7,31 +7,474 @@ jobs:
     steps:
       - name: checkout repository
         uses: actions/checkout@v6
-      - name: arrange files into folders
+      - name: create project files
         run: |
           set -e
-          mkdir -p src/main/java/com/coinshot
-          mkdir -p src/main/resources/assets/coinshot/items
-          mkdir -p src/main/resources/assets/coinshot/models/item
-          mkdir -p src/main/resources/assets/coinshot/lang
-          mkdir -p src/main/resources/data/coinshot/recipe
-          mkdir -p gradle/wrapper
-          mv CoinManager.java CoinShot.java CoinShotClient.java TossCoinPayload.java src/main/java/com/coinshot/
-          mv fabric.mod.json src/main/resources/
-          mv en_us.json src/main/resources/assets/coinshot/lang/
-          mv coin-item.json src/main/resources/assets/coinshot/items/coin.json
-          mv coin-model.json src/main/resources/assets/coinshot/models/item/coin.json
-          mv coin-recipe.json src/main/resources/data/coinshot/recipe/coin.json
-          mv gradle-wrapper.jar gradle-wrapper.properties gradle/wrapper/
-          chmod +x gradlew
+          mkdir -p "$(dirname build.gradle)"
+          cat > build.gradle <<'EOF_0'
+          plugins {
+              id 'net.fabricmc.fabric-loom' version "${loom_version}"
+              id 'maven-publish'
+          }
+
+          version = project.mod_version
+          group = project.maven_group
+
+          base {
+              archivesName = project.archives_base_name
+          }
+
+          repositories {
+          }
+
+          dependencies {
+              minecraft "com.mojang:minecraft:${project.minecraft_version}"
+              implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+              implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+          }
+
+          processResources {
+              inputs.property "version", project.version
+              filesMatching("fabric.mod.json") {
+                  expand "version": inputs.properties.version
+              }
+          }
+
+          tasks.withType(JavaCompile).configureEach {
+              it.options.release = 25
+          }
+
+          java {
+              withSourcesJar()
+              sourceCompatibility = JavaVersion.VERSION_25
+              targetCompatibility = JavaVersion.VERSION_25
+          }
+          EOF_0
+          mkdir -p "$(dirname gradle.properties)"
+          cat > gradle.properties <<'EOF_1'
+          org.gradle.jvmargs=-Xmx2G
+          org.gradle.parallel=true
+
+          minecraft_version=26.2
+          loader_version=0.20.1
+          loom_version=1.19-SNAPSHOT
+
+          mod_version=1.0.0
+          maven_group=com.coinshot
+          archives_base_name=coinshot
+
+          fabric_api_version=0.161.0+26.2
+          EOF_1
+          mkdir -p "$(dirname settings.gradle)"
+          cat > settings.gradle <<'EOF_2'
+          pluginManagement {
+              repositories {
+                  maven { url = 'https://maven.fabricmc.net/' }
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          EOF_2
+          mkdir -p "$(dirname src/main/resources/fabric.mod.json)"
+          cat > src/main/resources/fabric.mod.json <<'EOF_3'
+          {
+            "schemaVersion": 1,
+            "id": "coinshot",
+            "version": "${version}",
+            "name": "Coin Shot",
+            "description": "Подбрасывай монеты и рикошеть стрелу через них в врага.",
+            "authors": [],
+            "environment": "*",
+            "entrypoints": {
+              "main": ["com.coinshot.CoinShot"],
+              "client": ["com.coinshot.CoinShotClient"]
+            },
+            "depends": {
+              "fabricloader": ">=0.19.5",
+              "minecraft": "~26.2",
+              "java": ">=25",
+              "fabric-api": "*"
+            }
+          }
+          EOF_3
+          mkdir -p "$(dirname src/main/resources/assets/coinshot/items/coin.json)"
+          cat > src/main/resources/assets/coinshot/items/coin.json <<'EOF_4'
+          {
+            "model": {
+              "type": "minecraft:model",
+              "model": "coinshot:item/coin"
+            }
+          }
+          EOF_4
+          mkdir -p "$(dirname src/main/resources/assets/coinshot/models/item/coin.json)"
+          cat > src/main/resources/assets/coinshot/models/item/coin.json <<'EOF_5'
+          {
+            "parent": "minecraft:item/generated",
+            "textures": {
+              "layer0": "minecraft:item/gold_nugget"
+            }
+          }
+          EOF_5
+          mkdir -p "$(dirname src/main/resources/assets/coinshot/lang/en_us.json)"
+          cat > src/main/resources/assets/coinshot/lang/en_us.json <<'EOF_6'
+          {
+            "item.coinshot.coin": "Coin"
+          }
+          EOF_6
+          mkdir -p "$(dirname src/main/resources/data/coinshot/recipe/coin.json)"
+          cat > src/main/resources/data/coinshot/recipe/coin.json <<'EOF_7'
+          {
+            "type": "minecraft:crafting_shapeless",
+            "category": "misc",
+            "ingredients": ["minecraft:gold_ingot"],
+            "result": {
+              "id": "coinshot:coin",
+              "count": 4
+            }
+          }
+          EOF_7
+          mkdir -p "$(dirname src/main/java/com/coinshot/CoinShot.java)"
+          cat > src/main/java/com/coinshot/CoinShot.java <<'EOF_8'
+          package com.coinshot;
+
+          import net.fabricmc.api.ModInitializer;
+          import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+          import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+          import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+          import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+          import net.minecraft.core.Registry;
+          import net.minecraft.core.registries.BuiltInRegistries;
+          import net.minecraft.core.registries.Registries;
+          import net.minecraft.resources.Identifier;
+          import net.minecraft.resources.ResourceKey;
+          import net.minecraft.world.item.Item;
+
+          public class CoinShot implements ModInitializer {
+              public static final String MOD_ID = "coinshot";
+
+              public static final ResourceKey<Item> COIN_KEY =
+                      ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(MOD_ID, "coin"));
+              public static final Item COIN =
+                      Registry.register(BuiltInRegistries.ITEM, COIN_KEY, new Item(new Item.Properties().setId(COIN_KEY)));
+
+              @Override
+              public void onInitialize() {
+                  PayloadTypeRegistry.playC2S().register(TossCoinPayload.TYPE, TossCoinPayload.CODEC);
+
+                  ServerPlayNetworking.registerGlobalReceiver(TossCoinPayload.TYPE,
+                          (payload, context) -> CoinManager.tryToss(context.player()));
+
+                  ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> CoinManager.onEntityLoad(entity));
+
+                  ServerTickEvents.END_SERVER_TICK.register(CoinManager::tick);
+              }
+          }
+          EOF_8
+          mkdir -p "$(dirname src/main/java/com/coinshot/TossCoinPayload.java)"
+          cat > src/main/java/com/coinshot/TossCoinPayload.java <<'EOF_9'
+          package com.coinshot;
+
+          import net.minecraft.network.FriendlyByteBuf;
+          import net.minecraft.network.codec.StreamCodec;
+          import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+          import net.minecraft.resources.Identifier;
+
+          public record TossCoinPayload() implements CustomPacketPayload {
+              public static final Type<TossCoinPayload> TYPE =
+                      new Type<>(Identifier.fromNamespaceAndPath(CoinShot.MOD_ID, "toss"));
+              public static final StreamCodec<FriendlyByteBuf, TossCoinPayload> CODEC =
+                      StreamCodec.unit(new TossCoinPayload());
+
+              @Override
+              public Type<? extends CustomPacketPayload> type() {
+                  return TYPE;
+              }
+          }
+          EOF_9
+          mkdir -p "$(dirname src/main/java/com/coinshot/CoinShotClient.java)"
+          cat > src/main/java/com/coinshot/CoinShotClient.java <<'EOF_10'
+          package com.coinshot;
+
+          import net.fabricmc.api.ClientModInitializer;
+          import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+          import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+          import net.minecraft.world.item.Items;
+
+          public class CoinShotClient implements ClientModInitializer {
+              private static boolean wasDown = false;
+
+              @Override
+              public void onInitializeClient() {
+                  ClientTickEvents.END_CLIENT_TICK.register(client -> {
+                      if (client.player == null || client.screen != null) {
+                          wasDown = false;
+                          return;
+                      }
+                      boolean down = client.options.keyAttack.isDown();
+                      if (down && !wasDown && client.player.getMainHandItem().is(Items.BOW)) {
+                          ClientPlayNetworking.send(new TossCoinPayload());
+                      }
+                      wasDown = down;
+                  });
+              }
+          }
+          EOF_10
+          mkdir -p "$(dirname src/main/java/com/coinshot/CoinManager.java)"
+          cat > src/main/java/com/coinshot/CoinManager.java <<'EOF_11'
+          package com.coinshot;
+
+          import net.minecraft.core.particles.ParticleTypes;
+          import net.minecraft.network.chat.Component;
+          import net.minecraft.server.MinecraftServer;
+          import net.minecraft.server.level.ServerLevel;
+          import net.minecraft.server.level.ServerPlayer;
+          import net.minecraft.sounds.SoundEvents;
+          import net.minecraft.sounds.SoundSource;
+          import net.minecraft.world.entity.Entity;
+          import net.minecraft.world.entity.EntityType;
+          import net.minecraft.world.entity.LivingEntity;
+          import net.minecraft.world.entity.item.ItemEntity;
+          import net.minecraft.world.entity.monster.Enemy;
+          import net.minecraft.world.entity.projectile.Projectile;
+          import net.minecraft.world.item.ItemStack;
+          import net.minecraft.world.item.Items;
+          import net.minecraft.world.phys.Vec3;
+
+          import java.util.*;
+
+          public final class CoinManager {
+              static final int MAX_COINS = 3;
+              static final int COIN_LIFETIME = 60;      // 3 секунды
+              static final int COOLDOWN = 2400;         // 2 минуты
+              static final double BASE_DAMAGE = 6.0;
+              static final double DAMAGE_PER_COIN = 4.0;
+
+              static class Coin {
+                  ItemEntity entity;
+                  Vec3 pos;
+                  long expire;
+                  boolean alive = true;
+                  boolean claimed = false;
+              }
+
+              static class State {
+                  List<Coin> coins = new ArrayList<>();
+                  long cooldownUntil = 0;
+                  boolean cooldownStarted = false;
+              }
+
+              static class Chase {
+                  Projectile arrow;
+                  ServerPlayer owner;
+                  List<Coin> queue = new ArrayList<>();
+                  int passed = 0;
+                  LivingEntity target;
+                  long born;
+              }
+
+              private static final Map<UUID, State> states = new HashMap<>();
+              private static final List<Chase> chases = new ArrayList<>();
+              private static final List<Projectile> pending = new ArrayList<>();
+
+              private CoinManager() {}
+
+              // ---------- бросок монеты ----------
+              public static void tryToss(ServerPlayer player) {
+                  if (!player.getMainHandItem().is(Items.BOW)) return;
+                  if (!hasCoin(player)) return;
+
+                  MinecraftServer server = player.level().getServer();
+                  long now = server.getTickCount();
+                  State st = states.computeIfAbsent(player.getUUID(), k -> new State());
+
+                  st.coins.removeIf(c -> !c.alive);
+
+                  if (now < st.cooldownUntil) {
+                      long sec = (st.cooldownUntil - now + 19) / 20;
+                      player.displayClientMessage(Component.literal("Монета на перезарядке: " + sec + " c"), true);
+                      return;
+                  }
+                  if (st.coins.size() >= MAX_COINS) return;
+                  if (st.coins.isEmpty()) st.cooldownStarted = false;
+
+                  ServerLevel level = (ServerLevel) player.level();
+                  Vec3 look = player.getLookAngle();
+                  Vec3 pos = player.getEyePosition().add(look.scale(3.0)).add(0, 0.3, 0);
+
+                  ItemEntity e = new ItemEntity(level, pos.x, pos.y, pos.z, new ItemStack(CoinShot.COIN));
+                  e.setNoGravity(true);
+                  e.setDeltaMovement(Vec3.ZERO);
+                  e.setNeverPickUp();
+                  e.setUnlimitedLifetime();
+                  e.setGlowingTag(true);
+                  level.addFreshEntity(e);
+
+                  Coin coin = new Coin();
+                  coin.entity = e;
+                  coin.pos = pos;
+                  coin.expire = now + COIN_LIFETIME;
+                  st.coins.add(coin);
+
+                  float pitch = 1.2f + 0.2f * st.coins.size();
+                  level.playSound(null, pos.x, pos.y, pos.z, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.0f, pitch);
+              }
+
+              private static boolean hasCoin(ServerPlayer p) {
+                  var inv = p.getInventory();
+                  for (int i = 0; i < inv.getContainerSize(); i++) {
+                      if (inv.getItem(i).is(CoinShot.COIN)) return true;
+                  }
+                  return false;
+              }
+
+              // ---------- стрела появилась ----------
+              public static void onEntityLoad(Entity entity) {
+                  if (entity.getType() == EntityType.ARROW && entity instanceof Projectile p) {
+                      pending.add(p);
+                  }
+              }
+
+              // ---------- тик сервера ----------
+              public static void tick(MinecraftServer server) {
+                  long now = server.getTickCount();
+
+                  // 1. новые стрелы -> погоня
+                  for (Projectile arrow : pending) {
+                      if (arrow.isRemoved()) continue;
+                      if (!(arrow.getOwner() instanceof ServerPlayer sp)) continue;
+                      State st = states.get(sp.getUUID());
+                      if (st == null) continue;
+                      List<Coin> free = new ArrayList<>();
+                      for (Coin c : st.coins) if (c.alive && !c.claimed) free.add(c);
+                      if (free.isEmpty()) continue;
+                      Chase ch = new Chase();
+                      ch.arrow = arrow;
+                      ch.owner = sp;
+                      ch.born = now;
+                      for (Coin c : free) { c.claimed = true; ch.queue.add(c); }
+                      arrow.setNoGravity(true);
+                      chases.add(ch);
+                  }
+                  pending.clear();
+
+                  // 2. монеты: заморозка и исчезновение
+                  for (State st : states.values()) {
+                      Iterator<Coin> it = st.coins.iterator();
+                      while (it.hasNext()) {
+                          Coin c = it.next();
+                          if (!c.alive || c.entity.isRemoved()) {
+                              c.alive = false;
+                              it.remove();
+                              continue;
+                          }
+                          if (now >= c.expire && !c.claimed) {
+                              c.entity.discard();
+                              c.alive = false;
+                              it.remove();
+                              if (!st.cooldownStarted) {
+                                  st.cooldownStarted = true;
+                                  st.cooldownUntil = now + COOLDOWN;
+                              }
+                              continue;
+                          }
+                          c.entity.setDeltaMovement(Vec3.ZERO);
+                      }
+                  }
+
+                  // 3. погоня стрел
+                  Iterator<Chase> cit = chases.iterator();
+                  while (cit.hasNext()) {
+                      Chase c = cit.next();
+                      Projectile a = c.arrow;
+                      if (a.isRemoved() || now - c.born > 200) {
+                          for (Coin coin : c.queue) coin.claimed = false;
+                          cit.remove();
+                          continue;
+                      }
+                      if (!(a.level() instanceof ServerLevel level)) { cit.remove(); continue; }
+
+                      while (!c.queue.isEmpty() && !c.queue.get(0).alive) c.queue.remove(0);
+
+                      Coin next = null;
+                      Vec3 target;
+                      if (!c.queue.isEmpty()) {
+                          next = c.queue.get(0);
+                          target = next.pos;
+                      } else {
+                          if (c.target == null || !c.target.isAlive()) c.target = findEnemy(level, a);
+                          if (c.target == null) {
+                              a.setNoGravity(false);
+                              cit.remove();
+                              continue;
+                          }
+                          target = c.target.position().add(0, c.target.getBbHeight() * 0.5, 0);
+                      }
+
+                      Vec3 diff = target.subtract(a.position());
+                      double speed = Math.max(1.8, a.getDeltaMovement().length());
+                      double dist = diff.length();
+
+                      if (next != null) {
+                          if (dist <= Math.max(1.5, speed)) {
+                              a.setPos(target.x, target.y, target.z);
+                              next.alive = false;
+                              next.entity.discard();
+                              c.queue.remove(0);
+                              c.passed++;
+                              State st = states.get(c.owner.getUUID());
+                              if (st != null && !st.cooldownStarted) {
+                                  st.cooldownStarted = true;
+                                  st.cooldownUntil = now + COOLDOWN;
+                              }
+                              level.sendParticles(ParticleTypes.CRIT, target.x, target.y, target.z, 12, 0.2, 0.2, 0.2, 0.1);
+                              level.playSound(null, target.x, target.y, target.z,
+                                      SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.0f, 1.0f + 0.25f * c.passed);
+                              continue;
+                          }
+                      } else {
+                          if (dist <= Math.max(1.5, speed) || c.target.getBoundingBox().inflate(0.5).contains(a.position())) {
+                              float dmg = (float) (BASE_DAMAGE + DAMAGE_PER_COIN * c.passed);
+                              c.target.hurtServer(level, level.damageSources().playerAttack(c.owner), dmg);
+                              level.sendParticles(ParticleTypes.CRIT, target.x, target.y, target.z, 20, 0.3, 0.3, 0.3, 0.2);
+                              level.playSound(null, target.x, target.y, target.z,
+                                      SoundEvents.ARROW_HIT_PLAYER, SoundSource.PLAYERS, 1.0f, 1.0f);
+                              a.discard();
+                              cit.remove();
+                              continue;
+                          }
+                      }
+
+                      a.setDeltaMovement(diff.normalize().scale(speed));
+                  }
+              }
+
+              private static LivingEntity findEnemy(ServerLevel level, Projectile arrow) {
+                  List<LivingEntity> list = level.getEntitiesOfClass(
+                          LivingEntity.class,
+                          arrow.getBoundingBox().inflate(40),
+                          e -> e instanceof Enemy && e.isAlive());
+                  LivingEntity best = null;
+                  double bestD = Double.MAX_VALUE;
+                  for (LivingEntity e : list) {
+                      double d = e.distanceToSqr(arrow);
+                      if (d < bestD) { bestD = d; best = e; }
+                  }
+                  return best;
+              }
+          }
+          EOF_11
           find . -path ./.git -prune -o -type f -print
       - name: setup jdk
         uses: actions/setup-java@v5
         with:
           java-version: '25'
           distribution: 'microsoft'
+      - name: install gradle
+        run: |
+          curl -fsSL -o gradle.zip https://services.gradle.org/distributions/gradle-9.8.2-bin.zip
+          unzip -q gradle.zip -d "$HOME"
       - name: build
-        run: ./gradlew build
+        run: $HOME/gradle-9.8.2/bin/gradle build --no-daemon
       - name: capture build artifacts
         uses: actions/upload-artifact@v7
         with:
