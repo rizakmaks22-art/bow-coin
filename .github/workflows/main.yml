@@ -159,7 +159,7 @@ jobs:
 
               @Override
               public void onInitialize() {
-                  PayloadTypeRegistry.playC2S().register(TossCoinPayload.TYPE, TossCoinPayload.CODEC);
+                  PayloadTypeRegistry.serverboundPlay().register(TossCoinPayload.TYPE, TossCoinPayload.CODEC);
 
                   ServerPlayNetworking.registerGlobalReceiver(TossCoinPayload.TYPE,
                           (payload, context) -> CoinManager.tryToss(context.player()));
@@ -206,7 +206,7 @@ jobs:
               @Override
               public void onInitializeClient() {
                   ClientTickEvents.END_CLIENT_TICK.register(client -> {
-                      if (client.player == null || client.screen != null) {
+                      if (client.player == null) {
                           wasDown = false;
                           return;
                       }
@@ -224,14 +224,15 @@ jobs:
           package com.coinshot;
 
           import net.minecraft.core.particles.ParticleTypes;
+          import net.minecraft.core.registries.BuiltInRegistries;
           import net.minecraft.network.chat.Component;
+          import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
           import net.minecraft.server.MinecraftServer;
           import net.minecraft.server.level.ServerLevel;
           import net.minecraft.server.level.ServerPlayer;
           import net.minecraft.sounds.SoundEvents;
           import net.minecraft.sounds.SoundSource;
           import net.minecraft.world.entity.Entity;
-          import net.minecraft.world.entity.EntityType;
           import net.minecraft.world.entity.LivingEntity;
           import net.minecraft.world.entity.item.ItemEntity;
           import net.minecraft.world.entity.monster.Enemy;
@@ -291,7 +292,7 @@ jobs:
 
                   if (now < st.cooldownUntil) {
                       long sec = (st.cooldownUntil - now + 19) / 20;
-                      player.displayClientMessage(Component.literal("Монета на перезарядке: " + sec + " c"), true);
+                      player.connection.send(new ClientboundSetActionBarTextPacket(Component.literal("Монета на перезарядке: " + sec + " c")));
                       return;
                   }
                   if (st.coins.size() >= MAX_COINS) return;
@@ -329,7 +330,8 @@ jobs:
 
               // ---------- стрела появилась ----------
               public static void onEntityLoad(Entity entity) {
-                  if (entity.getType() == EntityType.ARROW && entity instanceof Projectile p) {
+                  if (entity instanceof Projectile p
+                          && BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getPath().equals("arrow")) {
                       pending.add(p);
                   }
               }
